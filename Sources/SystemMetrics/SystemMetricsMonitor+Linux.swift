@@ -19,7 +19,9 @@ import Glibc
 import Musl
 #endif
 
-#if canImport(Glibc) || canImport(Musl)
+// FreeBSD's libc module is also named Glibc, but it has no /proc to read;
+// SystemMetricsMonitor+FreeBSD.swift collects its metrics instead.
+#if (canImport(Glibc) || canImport(Musl)) && !os(FreeBSD)
 extension SystemMetricsMonitorDataProvider: SystemMetricsProvider {
     /// Minimal file reading implementation so we don't have to depend on Foundation.
     /// Designed only for the narrow use case of this library.
