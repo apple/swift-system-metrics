@@ -98,11 +98,11 @@ guide for a complete example.
 
 ## Supported platforms and minimum versions
 
-The library is supported on macOS and Linux.
+The library is supported on macOS, Linux and FreeBSD.
 
-| Component     | macOS  | Linux |
-| ------------- | -----  | ------|
-| SystemMetrics | ✅ 13+ | ✅ |
+| Component     | macOS  | Linux | FreeBSD |
+| ------------- | -----  | ------| ------- |
+| SystemMetrics | ✅ 13+ | ✅    | ✅      |
 
 ## Documentation
 

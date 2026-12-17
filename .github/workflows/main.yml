@@ -52,7 +52,7 @@ jobs:
       enable_embedded_wasm_sdk_build: false
       enable_android_sdk_build: false
       enable_cxx_interop: false
-      enable_freebsd: false
+      enable_freebsd: true
 
   example-packages:
     name: Example packages
