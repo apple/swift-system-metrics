@@ -17,14 +17,100 @@ import CoreMetrics
 import Glibc
 #elseif canImport(Musl)
 import Musl
+#elseif canImport(Android)
+import Android
 #endif
 
 // FreeBSD's libc module is also named Glibc, but it has no /proc to read;
 // SystemMetricsMonitor+FreeBSD.swift collects its metrics instead.
-#if (canImport(Glibc) || canImport(Musl)) && !os(FreeBSD)
+#if (canImport(Glibc) || canImport(Musl) || canImport(Android)) && !os(FreeBSD)
 extension SystemMetricsMonitorDataProvider: SystemMetricsProvider {
     /// Minimal file reading implementation so we don't have to depend on Foundation.
     /// Designed only for the narrow use case of this library.
+    #if canImport(Android)
+    // The Android SDK's libc module does not expose the `FILE` type (nor the
+    // stdio streaming API built on it), so read files through the POSIX
+    // file descriptor APIs instead. Line semantics mirror the stdio variant
+    // below, including the trailing newline retained by `fgets`.
+    final class CFile {
+        let path: String
+
+        private var fd: Int32?
+
+        private var pending: [UInt8] = []
+
+        private var reachedEOF = false
+
+        init(_ path: String) {
+            self.path = path
+        }
+
+        deinit {
+            assert(self.fd == nil)
+        }
+
+        func open() {
+            guard self.fd == nil else {
+                return
+            }
+            let path = self.path
+            let fd = path.withCString { Android.open($0, O_RDONLY) }
+            if fd >= 0 {
+                self.fd = fd
+            }
+        }
+
+        func close() {
+            if let fd = self.fd {
+                self.fd = nil
+                let success = Android.close(fd) == 0
+                assert(success)
+            }
+        }
+
+        func readLine() -> String? {
+            while true {
+                if let newLineIndex = self.pending.firstIndex(of: 0x0A) {
+                    var line = Array(self.pending[self.pending.startIndex..<newLineIndex])
+                    line.append(0x0A)
+                    self.pending.removeSubrange(self.pending.startIndex...newLineIndex)
+                    return String(decoding: line, as: UTF8.self)
+                }
+                if self.reachedEOF {
+                    if self.pending.isEmpty {
+                        return nil
+                    }
+                    let rest = self.pending
+                    self.pending = []
+                    return String(decoding: rest, as: UTF8.self)
+                }
+                self.fill()
+            }
+        }
+
+        func readFull() -> String {
+            var s = ""
+            while let l = readLine() {
+                s += l
+            }
+            return s
+        }
+
+        private func fill() {
+            guard let fd = self.fd, !self.reachedEOF else {
+                self.reachedEOF = true
+                return
+            }
+            var chunk = [UInt8](repeating: 0, count: 4096)
+            let bytesRead = Android.read(fd, &chunk, chunk.count)
+            guard bytesRead > 0 else {
+                self.reachedEOF = true
+                return
+            }
+            self.pending.append(contentsOf: chunk[0..<Int(bytesRead)])
+        }
+    }
+    #else
     final class CFile {
         let path: String
 
@@ -89,6 +175,7 @@ extension SystemMetricsMonitorDataProvider: SystemMetricsProvider {
             return s
         }
     }
+    #endif
 
     private static let systemStartTimeInSecondsSinceEpoch: Int? = {
         // Read system boot time from /proc/stat btime field
@@ -239,10 +326,11 @@ extension SystemMetricsMonitorDataProvider: SystemMetricsProvider {
             withUnsafeMutablePointer(
                 to: &_rusage,
                 { ptr in
-                    #if canImport(Musl)
-                    getrusage(RUSAGE_SELF, ptr) == 0
-                    #else
+                    #if canImport(Glibc)
                     getrusage(__rusage_who_t(RUSAGE_SELF.rawValue), ptr) == 0
+                    #else
+                    // Musl and Android's libc module expose plain C int constants.
+                    getrusage(RUSAGE_SELF, ptr) == 0
                     #endif
                 }
             )
@@ -265,10 +353,11 @@ extension SystemMetricsMonitorDataProvider: SystemMetricsProvider {
             withUnsafeMutablePointer(
                 to: &_rlim,
                 { ptr in
-                    #if canImport(Musl)
-                    getrlimit(RLIMIT_NOFILE, ptr) == 0
-                    #else
+                    #if canImport(Glibc)
                     getrlimit(__rlimit_resource_t(RLIMIT_NOFILE.rawValue), ptr) == 0
+                    #else
+                    // Musl and Android's libc module expose plain C int constants.
+                    getrlimit(RLIMIT_NOFILE, ptr) == 0
                     #endif
                 }
             )
